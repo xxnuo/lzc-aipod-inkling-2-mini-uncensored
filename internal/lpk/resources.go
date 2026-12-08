@@ -46,7 +46,10 @@ func (a memoryAssessment) memoryUnavailableWithoutModelStops() bool {
 	if a.totalCapacityInsufficient() {
 		return true
 	}
-	return a.ProjectedAvailableBytes < a.Budget.RequiredBytes
+	if a.ShortfallBytes <= 0 {
+		return false
+	}
+	return len(a.ProtectedStopIDs) == 0 && len(a.ExistingStopIDs) == 0
 }
 
 func (a memoryAssessment) insufficientMemoryMessage() string {
@@ -196,10 +199,21 @@ func assessMemoryAndProcesses(target string, resources HostDeviceResources, stat
 	budget := ComputeMemoryBudget(target, total, contextLength, manifest)
 	conflicts := classifyConflicts(status)
 
-	var existingReclaim int64
+	var existingReclaim, protectedReclaim int64
 	for _, id := range conflicts.existingIDs {
 		if svc, ok := status.Services[id]; ok {
-			existingReclaim += max(0, int64(svc.MemoryUsage))
+			existingReclaim += int64(svc.MemoryUsage)
+		}
+	}
+	for _, id := range conflicts.protectedIDs {
+		if svc, ok := status.Services[id]; ok {
+			protectedReclaim += int64(svc.MemoryUsage)
+		} else {
+			for _, p := range status.OllamaPs {
+				if strings.TrimSpace(p.PackageID) == id {
+					protectedReclaim += int64(p.MemoryUsage)
+				}
+			}
 		}
 	}
 
@@ -210,13 +224,10 @@ func assessMemoryAndProcesses(target string, resources HostDeviceResources, stat
 	}
 
 	var neededProtectedIDs, neededProtectedReasons []string
-	var protectedReclaim int64
-	if shortfall > 0 && total > 0 && !budget.TotalCapacityTooSmall {
-		neededProtectedIDs, protectedReclaim = selectMemoryRelease(status, conflicts.protectedIDs, shortfall)
-		if len(neededProtectedIDs) > 0 {
-			neededProtectedReasons = conflicts.protectedReasons
-			projected += protectedReclaim
-		}
+	if shortfall > 0 && len(conflicts.protectedIDs) > 0 {
+		neededProtectedIDs = conflicts.protectedIDs
+		neededProtectedReasons = conflicts.protectedReasons
+		projected += protectedReclaim
 	}
 
 	return memoryAssessment{
@@ -233,54 +244,6 @@ func assessMemoryAndProcesses(target string, resources HostDeviceResources, stat
 		ProtectedStopIDs:          neededProtectedIDs,
 		ProtectedStopReasons:      neededProtectedReasons,
 	}
-}
-
-func selectMemoryRelease(status HostProcessStatus, ids []string, deficit int64) ([]string, int64) {
-	type candidate struct {
-		id    string
-		bytes int64
-	}
-	var candidates []candidate
-	for _, id := range ids {
-		var usage int64
-		if svc, ok := status.Services[id]; ok {
-			usage = max(0, int64(svc.MemoryUsage))
-		} else {
-			for _, process := range status.OllamaPs {
-				if strings.TrimSpace(process.PackageID) == id {
-					usage += max(0, int64(process.MemoryUsage))
-				}
-			}
-		}
-		if usage > 0 {
-			candidates = append(candidates, candidate{id: id, bytes: usage})
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].bytes == candidates[j].bytes {
-			return candidates[i].id < candidates[j].id
-		}
-		return candidates[i].bytes < candidates[j].bytes
-	})
-	var selected []string
-	var released int64
-	for released < deficit && len(candidates) > 0 {
-		// Prefer one service covering the remaining gap with the least excess.
-		index := sort.Search(len(candidates), func(i int) bool {
-			return candidates[i].bytes >= deficit-released
-		})
-		if index == len(candidates) {
-			index--
-		}
-		selected = append(selected, candidates[index].id)
-		released += candidates[index].bytes
-		candidates = append(candidates[:index], candidates[index+1:]...)
-	}
-	if released < deficit {
-		return nil, 0
-	}
-	sort.Strings(selected)
-	return selected, released
 }
 
 type classifiedConflicts struct {

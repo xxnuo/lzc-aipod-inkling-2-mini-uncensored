@@ -13,13 +13,14 @@ build:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags '-s -w' -o dist/inkling2-mini-lpk-amd64 ./cmd/controller
 
 package-dev:
-	uv run python scripts/release.py --stage package_dev
+	python3 scripts/release.py --stage build_control_bundle
+	python3 scripts/release.py --stage package_dev
 
 package:
-	uv run python scripts/release.py --stage build_lpk
+	python3 scripts/release.py --stage build_lpk
 
 release:
-	uv run python scripts/release.py
+	python3 scripts/release.py
 
 clean:
 	rm -rf dist/inkling2-mini-lpk* dist/*.lpk lpk/content-dev
