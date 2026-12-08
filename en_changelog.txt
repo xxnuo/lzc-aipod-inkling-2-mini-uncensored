@@ -1,3 +1,8 @@
+0.3.5-rc.1 (2026-12-08)
+- Stop only confirmed models needed to cover the startup memory deficit
+- Preserve services when reclaimable memory is insufficient and log the selected services and memory budget
+- Candidate based on repository 0.3.1 sources; merge deployed 0.3.4 additions before production release
+
 0.3.1 (2026-11-28)
 - Support download-and-deploy without auto-start (deployWithoutStart / autoStart=false): leave deployments in stopped state after artifact/image preparation to avoid GPU memory contention during concurrent deployments.
 

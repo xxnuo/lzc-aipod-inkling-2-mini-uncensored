@@ -986,7 +986,7 @@ func (s *Server) switchResourcesBeforeStart(ctx context.Context, record Deployme
 	}
 
 	assessment := assessMemoryAndProcesses(target, res, procStatus, settings.ContextLength, s.manifests)
-	if assessment.totalCapacityInsufficient() {
+	if assessment.memoryUnavailableWithoutModelStops() {
 		return assessment, errors.New(assessment.insufficientMemoryMessage())
 	}
 
@@ -1027,7 +1027,8 @@ func (s *Server) switchResourcesBeforeStart(ctx context.Context, record Deployme
 
 	s.updateRecord(record.ID, func(rec *DeploymentRecord) {
 		rec.Stage = "stopping"
-		rec.Message = "准备完成，正在停止已确认的冲突模型并等待内存释放"
+		rec.Message = fmt.Sprintf("准备完成，正在停止已确认的模型 %s 并等待内存释放（可用 %d bytes，需要 %d bytes）",
+			strings.Join(stopIDs, ", "), assessment.AvailableBytes, assessment.Budget.RequiredBytes)
 		rec.Progress = progressStopStart
 		rec.PhaseProgress = 0
 	})

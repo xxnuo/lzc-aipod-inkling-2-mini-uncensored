@@ -178,11 +178,22 @@ def stage_build_lpk() -> dict[str, Any]:
     return {"built": True}
 
 
+def stage_package_dev() -> dict[str, Any]:
+    stage_build_control_bundle()
+    content = ROOT / "lpk" / "content-dev"
+    content.mkdir(parents=True, exist_ok=True)
+    for name in ("bootstrap.sh", "control-manifest.json"):
+        shutil.copy2(ROOT / "lpk" / "content" / name, content / name)
+    shutil.copy2(ROOT / "dist" / f"{CONTROL_BINARY_NAME}-amd64-control.tar.gz", content / "dev-control.tar.gz")
+    subprocess.run(["lzc-cli", "project", "build", "-f", "lzc-build.dev.yml"], cwd=ROOT, check=True)
+    return {"built": True, "bundledController": True}
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--stage",
-        choices=("validate", "build_control_bundle", "verify_artifacts", "publish", "build_lpk", "all"),
+        choices=("validate", "build_control_bundle", "verify_artifacts", "publish", "build_lpk", "package_dev", "all"),
         default="all",
     )
     args = p.parse_args()
@@ -193,6 +204,7 @@ def main() -> None:
         "verify_artifacts": stage_verify_device_artifacts,
         "publish": stage_publish_dual_source,
         "build_lpk": stage_build_lpk,
+        "package_dev": stage_package_dev,
     }
     order = ["validate", "build_control_bundle", "verify_artifacts", "publish", "build_lpk"]
     to_run = order if args.stage == "all" else [args.stage]
